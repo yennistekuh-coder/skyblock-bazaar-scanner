@@ -25,8 +25,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node scripts/update-data.mjs
-      - uses: actions/configure-pages@v5
+      - id: pages
+        uses: actions/configure-pages@v5
+      - name: Data ophalen
+        run: |
+          mkdir -p data
+          if [ "${{ github.event_name }}" = "push" ] && curl -fsS -o data/short.json "${{ steps.pages.outputs.base_url }}/data/short.json" && curl -fsS -o data/long.json "${{ steps.pages.outputs.base_url }}/data/long.json"; then
+            echo "Bestaande data hergebruikt"
+          else
+            node scripts/update-data.mjs
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
