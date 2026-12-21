@@ -17,7 +17,7 @@ const NEWS_DAYS = 45;
 const MAX_ROWS = 250;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const PERIODS = { '7': '1 week', '30': '1 maand', '60': '2 maanden', '180': '6 maanden', '365': '1 jaar' };
-const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, search: '', chip: 'kansen' };
+const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, search: '', chip: 'kansen', sort: 'advies' };
 
 const GROUPS = {
   mining: /MITHRIL|TITANIUM|GEMSTONE|_GEM$|GLACITE|UMBER|TUNGSTEN|COAL|IRON|GOLD|DIAMOND|LAPIS|REDSTONE|EMERALD|QUARTZ|OBSIDIAN|COBBLESTONE|HARD_STONE|SLUDGE|TREASURITE|STARFALL|SORROW|PLASMA|VOLTA|REFINED_|DRILL|COPPER|MINERAL|BIOFUEL|GOBLIN_EGG/,
@@ -42,10 +42,26 @@ const CHIPS = [
   ['kansen', 'Koopkansen', r => r.verdict === 'koop' || r.verdict === 'bijna'],
   ['duur', 'Duur nu (verkopen)', r => r.verdict === 'duur'],
   ['pasop', 'Pas op', r => r.verdict === 'risico' || (r.hist && r.hist.warnings.length > 0)],
-  ['nieuws', 'In patch notes', r => r.tags.some(t => t.key === 'nieuws')],
+  ['nieuws', 'In patch notes', r => r.tags.some(t => ['nieuws', 'slecht', 'goed'].includes(t.key))],
   ['mayor', 'Mayor', r => r.tags.some(t => t.key === 'mayor')],
   ['alle', 'Alles', () => true],
 ];
+
+const by = (get, dir) => (a, b) => {
+  const x = get(a);
+  const y = get(b);
+  if (x == null && y == null) return 0;
+  if (x == null) return 1;
+  if (y == null) return -1;
+  return (x - y) * dir;
+};
+
+const SORTS = {
+  winst: by(r => r.hist?.profit, -1),
+  'winst-laag': by(r => r.hist?.profit, 1),
+  procent: by(r => r.hist?.diff, 1),
+  volume: by(r => r.weeklyCoins, -1),
+};
 
 const $ = sel => document.querySelector(sel);
 const sleep = ms => new Promise(res => setTimeout(res, ms));
@@ -224,7 +240,7 @@ function parseChangelog(page, wikitext) {
     description: field('description'),
     wiki: `https://hypixelskyblock.minecraft.wiki/w/${encodeURI(page.title.replace(/ /g, '_'))}`,
     forum: /^\d+$/.test(post) ? `https://hypixel.net/threads/${post}/` : null,
-    text: linked.replace(/\{\{|\}\}|\||[=*#]/g, ' ').replace(/\s+/g, ' ').toLowerCase(),
+    plain: linked.replace(/\{\{|\}\}|\||[=*#]/g, ' ').replace(/\s+/g, ' '),
     items: [],
   };
 }
@@ -260,15 +276,23 @@ async function loadNews() {
   recompute();
 }
 
-function containsWord(text, word) {
+function wordIndex(text, word) {
   let i = text.indexOf(word);
   while (i !== -1) {
     const before = text[i - 1] || ' ';
     const after = text[i + word.length] || ' ';
-    if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) return true;
+    if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) return i;
     i = text.indexOf(word, i + 1);
   }
-  return false;
+  return -1;
+}
+
+function snippet(text, i, length) {
+  const dot = text.lastIndexOf('. ', i);
+  const start = Math.max(dot < 0 ? 0 : dot + 2, i - 140);
+  const next = text.indexOf('. ', i + length);
+  const end = Math.min(next < 0 ? text.length : next + 1, i + length + 200);
+  return (start > 0 ? '…' : '') + text.slice(start, end).trim() + (end < text.length ? '…' : '');
 }
 
 function matchNews() {
@@ -278,7 +302,15 @@ function matchNews() {
     .map(id => [id, nameOf(id).toLowerCase()])
     .filter(([, name]) => name.length >= 5);
   for (const item of state.news) {
-    item.items = names.filter(([, name]) => containsWord(item.text, name)).map(([id]) => id);
+    const lower = item.plain.toLowerCase();
+    item.snips = {};
+    item.items = [];
+    for (const [id, name] of names) {
+      const i = wordIndex(lower, name);
+      if (i < 0) continue;
+      item.items.push(id);
+      item.snips[id] = snippet(item.plain, i, name.length);
+    }
     for (const id of item.items) (state.newsIndex[id] ||= []).push(item);
   }
 }
@@ -469,11 +501,11 @@ function earlierDips(points, discount) {
   const events = [];
   let cur = null;
   points.forEach((p, i) => {
-    const hit = base[i] && p[3] <= base[i] * (1 - discount);
-    if (hit && !cur) cur = { start: i, end: i, t: p[0], value: p[3] };
+    const hit = base[i] && p[1] <= base[i] * (1 - discount);
+    if (hit && !cur) cur = { start: i, end: i, t: p[0], value: p[1] };
     else if (hit) {
       cur.end = i;
-      if (p[3] < cur.value) Object.assign(cur, { t: p[0], value: p[3] });
+      if (p[1] < cur.value) Object.assign(cur, { t: p[0], value: p[1] });
     } else if (cur) {
       events.push(cur);
       cur = null;
@@ -497,8 +529,14 @@ function historyMetrics(points, row, discount) {
   const trend = trendPerMonth(points);
   const volume = volumeChange(points);
   const profit = now && normal ? normal * (1 - TAX) - now : null;
+  const spanDays = (points[points.length - 1][0] - points[0][0]) / 864e5;
+  const recent = spanDays >= 28 ? median(points.filter(p => p[0] >= Date.now() - 14 * 864e5).map(p => p[1])) : null;
   const warnings = [];
   let risky = false;
+  if (recent && normal && recent <= normal * (1 - discount / 2)) {
+    warnings.push(`Staat al minstens 2 weken ver onder normaal (gemiddeld ${coins(recent)} in de laatste 2 weken). Dit lijkt geen dip maar een nieuwe, lagere prijs, bijvoorbeeld door een update.`);
+    risky = true;
+  }
   if (trend != null && trend <= -0.15 && volume != null && volume <= -0.3) {
     warnings.push(`De prijs zakt al weken (ongeveer ${percent(trend)} per maand) en er wordt ${percent(volume)} minder gehandeld. Misschien niet meer meta: dan komt de prijs niet terug.`);
     risky = true;
@@ -511,7 +549,7 @@ function historyMetrics(points, row, discount) {
   if (diff != null && diff <= -discount / 2 && dips.events.length === 0) {
     warnings.push('Is in deze periode niet eerder zo laag geweest. Kan een dip zijn, maar ook een nieuwe, lagere prijs.');
   }
-  return { points, normal, low, high, now, diff, dips, trend, volume, profit, warnings, risky };
+  return { points, normal, low, high, now, diff, dips, trend, volume, profit, warnings, risky, spanDays };
 }
 
 function context() {
@@ -558,9 +596,36 @@ function analyse(id, p, ctx) {
   return row;
 }
 
+function dailyPoints(id) {
+  return state.pre.short?.[id]?.d || state.pre.long?.[id] || state.history[histKey(id)]?.points || null;
+}
+
+function patchTag(r, h) {
+  const news = state.newsIndex[r.id];
+  if (!news?.length) return;
+  const latest = news.reduce((a, b) => (b.date > a.date ? b : a));
+  const pts = dailyPoints(r.id);
+  const before = pts ? median(pts.filter(p => p[0] < latest.date && p[0] >= latest.date - 7 * 864e5).map(p => p[1])) : null;
+  const change = before && r.instabuy ? r.instabuy / before - 1 : null;
+  const when = dateNl(latest.date);
+  const why = `Genoemd in: ${news.map(n => n.title).join(', ')}.`;
+  if (change != null && change <= -0.15) {
+    r.tags.push({ key: 'slecht', text: `Na patch ${percent(change)} gezakt`, why: `${why} Sinds ${when} is de prijs ${percent(change)} gezakt.` });
+    if (h) {
+      h.warnings.unshift(`Sinds de patch notes van ${when} is de prijs ${percent(change)} gezakt. Waarschijnlijk is het item door de update minder waard geworden en kan hij verder zakken. Lees eerst wat er veranderd is.`);
+      h.risky = true;
+    }
+  } else if (change != null && change >= 0.15) {
+    r.tags.push({ key: 'goed', text: `Na patch ${percent(change)} gestegen`, why: `${why} Sinds ${when} is de prijs ${percent(change)} gestegen.` });
+  } else {
+    r.tags.push({ key: 'nieuws', text: 'In patch notes', why: change != null ? `${why} Sinds ${when} is de prijs ongeveer gelijk gebleven.` : why });
+  }
+}
+
 function judge(r, ctx) {
   const h = r.hist;
   const d = ctx.discount;
+  patchTag(r, h);
   if (h) {
     if (r.instaSells > r.instaBuys * 1.7 && r.supply > r.demand * 2) {
       h.warnings.push('Er wordt nu veel meer verkocht dan gekocht en er ligt veel aanbod. De prijs kan nog verder zakken.');
@@ -582,8 +647,6 @@ function judge(r, ctx) {
       h.warnings.push('Staat nu ver boven normaal. Vaak opgekocht om de prijs op te drijven, of door een update. Niet kopen.');
     }
   }
-  const news = state.newsIndex[r.id];
-  if (news?.length) r.tags.push({ key: 'nieuws', text: 'In patch notes', why: news.map(n => n.title).join(', ') });
   if (ctx.mayor && r.groups.includes(ctx.mayor.key)) r.tags.push({ key: 'mayor', text: `Mayor ${ctx.mayor.name}`, why: `${ctx.mayor.name} is nu mayor en beïnvloedt dit gebied.` });
   else if (ctx.minister && r.groups.includes(ctx.minister.key)) r.tags.push({ key: 'mayor', text: `Minister ${ctx.minister.name}`, why: `${ctx.minister.name} is nu minister en beïnvloedt dit gebied.` });
   if (ctx.next && ctx.next.key !== ctx.mayor?.key && r.groups.includes(ctx.next.key)) {
@@ -594,7 +657,7 @@ function judge(r, ctx) {
 function sentence(r) {
   const h = r.hist;
   if (!h) return 'Nog niet gescand. Klik om de prijshistorie te laden.';
-  const p = PERIODS[state.settings.period];
+  const p = h.spanDays < state.settings.period * 0.8 ? `${Math.max(1, Math.round(h.spanDays))} dagen` : PERIODS[state.settings.period];
   const dips = h.dips.events.length;
   const back = dips ? ` Kwam ${dips}× eerder zo laag en ${h.dips.recovered === dips ? 'ging daarna steeds weer omhoog' : `ging daarna ${h.dips.recovered} van de ${dips} keer weer omhoog`}.` : '';
   switch (r.verdict) {
@@ -680,7 +743,9 @@ function renderKansen() {
     `<button class="chip ${s.chip === key ? 'active' : ''}" data-chip="${key}">${text}<span>${base.filter(fn).length}</span></button>`
   ).join('');
   let rows = searching ? base : base.filter((CHIPS.find(c => c[0] === s.chip) || CHIPS[0])[2]);
-  if (!searching) {
+  if (SORTS[s.sort]) {
+    rows.sort(SORTS[s.sort]);
+  } else if (!searching) {
     rows.sort((a, b) => {
       if (s.chip === 'duur') return (b.hist?.diff ?? 0) - (a.hist?.diff ?? 0);
       return VERDICTS[a.verdict].rank - VERDICTS[b.verdict].rank || (a.hist?.diff ?? 0) - (b.hist?.diff ?? 0);
@@ -699,7 +764,7 @@ function renderKansen() {
         <div class="opp-side">
           ${verdictBadge(r)}
           <div class="now">Nu <b>${coins(r.instabuy)}</b></div>
-          ${r.hist && r.hist.profit > 0 && r.verdict !== 'duur' ? `<div class="profit">${plus(r.hist.profit)} per stuk</div>` : ''}
+          ${r.hist && r.hist.profit > 0 && (r.verdict === 'koop' || r.verdict === 'bijna') ? `<div class="profit">${plus(r.hist.profit)} per stuk</div>` : ''}
         </div>
       </div>`).join('')
     : `<div class="empty">${!state.products ? 'Bazaar wordt geladen…' : scanning ? 'Even geduld: de prijshistorie wordt opgehaald…' : 'Niks gevonden met deze filters. Kijk bij "Alles" of zet de korting lager.'}</div>`;
@@ -780,6 +845,9 @@ function renderDrawer() {
   let html = `<div class="dr-head"><div><h2>${esc(r.name)}</h2>${verdictBadge(r)} ${tagsHtml(r)}</div><button class="x" data-close title="Sluiten">×</button></div>`;
   html += `<p class="headline">${esc(sentence(r))}</p>`;
   html += periodButtons();
+  if (h && state.settings.period > 7 && h.spanDays < state.settings.period * 0.8) {
+    html += `<p class="note">Van dit item is maar ${Math.max(1, Math.round(h.spanDays))} dagen historie: het bestaat nog niet zo lang. Daarom ziet de grafiek er bij langere periodes hetzelfde uit.</p>`;
+  }
   if (h) {
     html += rangeBar(r, true);
     html += chart(h.points, {
@@ -799,6 +867,10 @@ function renderDrawer() {
     html += h.profit > 0
       ? `<p class="gain">Winst als hij terug naar normaal gaat: <b>${plus(h.profit)} per stuk</b> na tax.</p>`
       : `<p class="gain dim">Hij staat nu niet onder normaal, dus terug naar normaal levert niks op.</p>`;
+    const news = (state.newsIndex[r.id] || []).slice().sort((a, b) => b.date - a.date);
+    if (news.length) {
+      html += `<h3>Wat zeggen de patch notes?</h3>${news.map(n => `<div class="news-item"><time>${new Date(n.date).toLocaleDateString('nl-NL')}</time><h3>${esc(n.title)}</h3>${n.snips?.[r.id] ? `<blockquote>${esc(n.snips[r.id])}</blockquote>` : ''}<div class="src"><a href="${n.wiki}" target="_blank" rel="noopener">Wiki</a>${n.forum ? `<a href="${n.forum}" target="_blank" rel="noopener">Forum</a>` : ''}</div></div>`).join('')}`;
+    }
   } else if (raw?.error) {
     html += `<p class="dim">Prijshistorie kon niet geladen worden (${esc(raw.error)}).</p>`;
   } else {
@@ -829,7 +901,6 @@ function renderDrawer() {
       ${h && h.trend != null ? stat('Trend', `${h.trend > 0 ? '+' : '−'}${percent(h.trend)}`, 'per maand') : ''}
     </div>
     ${r.tags.length ? `<ul class="why">${r.tags.map(t => `<li><span class="tag tag-${t.key}">${esc(t.text)}</span> ${esc(t.why)}</li>`).join('')}</ul>` : ''}
-    ${(state.newsIndex[r.id] || []).map(n => `<div class="news-item"><time>${new Date(n.date).toLocaleDateString('nl-NL')}</time><h3>${esc(n.title)}</h3>${n.description ? `<p>${esc(n.description)}</p>` : ''}<div class="src"><a href="${n.wiki}" target="_blank" rel="noopener">Wiki</a>${n.forum ? `<a href="${n.forum}" target="_blank" rel="noopener">Forum</a>` : ''}</div></div>`).join('')}
     <p class="dim small">Periode: ${p}. Normaal = gemiddelde (mediaan) koopprijs in die periode.</p>
   </details>`;
   const open = drawer.querySelector('details.more')?.open;
@@ -1043,12 +1114,14 @@ function bindControls() {
   const s = state.settings;
   $('#period').value = String(s.period);
   $('#discount').value = String(s.discount);
+  $('#sort').value = s.sort;
   $('#minPrice').value = coins(s.minPrice);
   $('#minVolume').value = coins(s.minVolume);
   $('#search').value = s.search;
 
   $('#period').addEventListener('change', e => setPeriod(e.target.value));
   $('#discount').addEventListener('change', e => { s.discount = Number(e.target.value); saveSettings(); recompute(); });
+  $('#sort').addEventListener('change', e => { s.sort = e.target.value; saveSettings(); render(); });
   const onCoins = (el, key) => el.addEventListener('change', () => {
     const v = parseCoins(el.value);
     if (v != null) s[key] = v;

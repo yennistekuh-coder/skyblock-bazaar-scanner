@@ -25,13 +25,15 @@ De site laadt meteen: de prijshistorie van alle items vanaf 10k (tot 500 items) 
 - **Normaal** = de mediaanprijs (insta-buy) in de gekozen periode.
 - **Koop nu**: de prijs van nu ligt minstens de ingestelde korting (standaard 30%) onder normaal.
 - **Bijna goedkoop**: minstens de helft van die korting.
-- **Goedkoop, maar pas op**: goedkoop, maar de prijs zakt hard (meer dan 25% per maand), of hij zakt en er wordt ook veel minder gehandeld (dan is het misschien niet meer meta), of er wordt bijna niks gehandeld.
+- **Goedkoop, maar pas op**: goedkoop, maar de prijs staat al minstens 2 weken zo laag (dan is het geen dip maar een nieuwe prijs), de prijs is sinds een patch meer dan 15% gezakt, de prijs zakt hard (meer dan 25% per maand), hij zakt en er wordt ook veel minder gehandeld (dan is het misschien niet meer meta), of er wordt bijna niks gehandeld.
 - **Duur nu**: minstens 15% boven normaal.
 - *Kwam X× eerder zo laag*: hoe vaak de prijs in de periode al eens zo diep onder normaal zakte en daarna weer terugkwam.
 - *Per stuk*: winst na 1,25% bazaar tax als de prijs terug naar normaal gaat, gerekend met direct kopen.
 - **Groot verschil tussen direct kopen en de hoogste buy order** (meer dan 10%): dan krijg je een waarschuwing, want een buy order wordt daar bijna nooit gevuld en direct verkopen levert veel minder op. Boven 20% wordt het *Goedkoop, maar pas op*.
 
-Labels: **In patch notes** (genoemd in een patch note van de laatste 45 dagen) en **Mayor / Minister / Straks** (het item hoort bij het gebied van de huidige mayor, de minister of de mayor die nu de verkiezing wint).
+Sorteren kan op beste advies, meeste of minste winst per stuk, meeste % goedkoper en meest gehandeld.
+
+Labels: **In patch notes** (genoemd in een patch note van de laatste 45 dagen; is de prijs sinds die patch meer dan 15% gestegen of gezakt, dan staat dat erbij, en in het item zie je wat er in de patch notes over staat) en **Mayor / Minister / Straks** (het item hoort bij het gebied van de huidige mayor, de minister of de mayor die nu de verkiezing wint).
 
 ## Meldingen
 

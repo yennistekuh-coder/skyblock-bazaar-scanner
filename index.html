@@ -50,6 +50,15 @@
           <option value="50">50% onder normaal</option>
         </select>
       </label>
+      <label>Sorteer op
+        <select id="sort">
+          <option value="advies">Beste advies</option>
+          <option value="winst">Meeste winst per stuk</option>
+          <option value="winst-laag">Minste winst per stuk</option>
+          <option value="procent">Meeste % goedkoper</option>
+          <option value="volume">Meest gehandeld</option>
+        </select>
+      </label>
       <label>Min. prijs<input id="minPrice" inputmode="decimal" autocomplete="off"></label>
       <label>Min. gehandeld/week<input id="minVolume" inputmode="decimal" autocomplete="off"></label>
       <label class="grow">Zoek een item<input id="search" placeholder="bv. tungsten plate" autocomplete="off"></label>
@@ -99,10 +108,11 @@
       <ul>
         <li><span class="verdict v-koop">Koop nu</span> staat minstens de ingestelde korting (standaard 30%) onder normaal.</li>
         <li><span class="verdict v-bijna">Bijna goedkoop</span> staat al flink onder normaal, maar nog niet genoeg.</li>
-        <li><span class="verdict v-risico">Goedkoop, maar pas op</span> is goedkoop, maar er is een reden om op te passen, bijvoorbeeld omdat de prijs al weken zakt en er minder gehandeld wordt. Dan is het misschien niet meer meta en komt de prijs niet terug.</li>
+        <li><span class="verdict v-risico">Goedkoop, maar pas op</span> is goedkoop, maar er is een reden om op te passen: de prijs staat al minstens 2 weken zo laag (dan is het geen dip maar een nieuwe prijs), de prijs is na een patch flink gezakt, of de prijs zakt al weken en er wordt minder gehandeld. Dan komt de prijs waarschijnlijk niet terug.</li>
         <li><span class="verdict v-normaal">Normaal</span> staat rond de normale prijs.</li>
         <li><span class="verdict v-duur">Duur nu</span> staat boven normaal. Heb je hem? Dan is het een goed moment om te verkopen.</li>
       </ul>
+      <p>Staat een item in de patch notes, dan zie je of de prijs sinds die update is gestegen of gezakt (<span class="tag tag-goed">Na patch +20% gestegen</span> / <span class="tag tag-slecht">Na patch 35% gezakt</span>), en in het item lees je wat er over het item staat.</p>
       <p>Het balkje laat zien waar de prijs nu staat (de stip) tussen de laagste en de hoogste prijs van de periode. Het streepje is de normale prijs.</p>
 
       <h2>Mijn flips en meldingen</h2>
