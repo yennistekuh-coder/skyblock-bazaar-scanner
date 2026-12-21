@@ -9,13 +9,15 @@ const API = {
 };
 
 const TAX = 0.0125;
-const HISTORY_TTL = 30 * 60 * 1000;
+const HISTORY_TTL = 3 * 3600 * 1000;
+const FALLBACK_ITEMS = 150;
+const DATA = { short: 'data/short.json', long: 'data/long.json' };
 const COFL_DELAY = 700;
 const NEWS_DAYS = 45;
 const MAX_ROWS = 250;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const PERIODS = { '7': '1 week', '30': '1 maand', '60': '60 dagen', '180': '6 maanden', '365': '1 jaar' };
-const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, scanItems: 200, search: '', chip: 'kansen' };
+const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, search: '', chip: 'kansen' };
 
 const GROUPS = {
   mining: /MITHRIL|TITANIUM|GEMSTONE|_GEM$|GLACITE|UMBER|TUNGSTEN|COAL|IRON|GOLD|DIAMOND|LAPIS|REDSTONE|EMERALD|QUARTZ|OBSIDIAN|COBBLESTONE|HARD_STONE|SLUDGE|TREASURITE|STARFALL|SORROW|PLASMA|VOLTA|REFINED_|DRILL|COPPER|MINERAL|BIOFUEL|GOBLIN_EGG/,
@@ -74,6 +76,7 @@ const state = {
   names: {},
   npc: {},
   history: load('bzs-history2', {}),
+  pre: { short: null, long: null, generated: 0, longLoading: false, failed: false },
   candidates: [],
   queue: [],
   queued: new Set(),
@@ -281,19 +284,58 @@ function matchNews() {
 }
 
 const histKey = id => `${id}|${state.settings.period}`;
+const sliceDays = (points, days) => {
+  const from = Date.now() - days * 864e5;
+  return points.filter(p => p[0] >= from);
+};
+
+function prePoints(id, period = state.settings.period) {
+  if (period <= 7) return state.pre.short?.[id]?.w || null;
+  if (period <= 60) {
+    const d = state.pre.short?.[id]?.d;
+    return d ? sliceDays(d, period) : null;
+  }
+  const y = state.pre.long?.[id];
+  return y ? sliceDays(y, period) : null;
+}
+
 const fresh = id => {
+  if (prePoints(id)?.length >= 6) return true;
   const h = state.history[histKey(id)];
   return h && Date.now() - h.t < HISTORY_TTL;
 };
 
+async function loadPre(kind) {
+  if (kind === 'long') state.pre.longLoading = true;
+  try {
+    const data = await getJson(`${DATA[kind]}?v=${Math.floor(Date.now() / 6e5)}`);
+    const toMs = list => list.map(p => [p[0] * 36e5, p[1], p[2], p[3], p[4]]);
+    const items = {};
+    for (const [id, v] of Object.entries(data.items)) {
+      items[id] = kind === 'short' ? { w: toMs(v.w), d: toMs(v.d) } : toMs(v);
+    }
+    state.pre[kind] = items;
+    state.pre.generated = data.generated;
+  } catch {
+    if (kind === 'short') state.pre.failed = true;
+  }
+  if (kind === 'long') state.pre.longLoading = false;
+}
+
 function scheduleHistory() {
   if (!state.rows.length) return;
   const s = state.settings;
-  state.candidates = state.rows
-    .filter(r => r.instabuy >= s.minPrice && r.weeklyCoins >= s.minVolume)
-    .sort((a, b) => b.weeklyCoins - a.weeklyCoins)
-    .slice(0, s.scanItems)
-    .map(r => r.id);
+  if (s.period > 60 && state.pre.short && !state.pre.long && !state.pre.longLoading) {
+    loadPre('long').then(() => { recompute(); scheduleHistory(); });
+  }
+  const usePre = state.pre.short && (s.period <= 60 || state.pre.long);
+  state.candidates = usePre
+    ? []
+    : state.rows
+      .filter(r => r.instabuy >= s.minPrice && r.weeklyCoins >= s.minVolume)
+      .sort((a, b) => b.weeklyCoins - a.weeklyCoins)
+      .slice(0, state.pre.short ? 0 : FALLBACK_ITEMS)
+      .map(r => r.id);
   for (const f of state.flips) if (!state.candidates.includes(f.id)) state.candidates.push(f.id);
   state.queue = state.queue.filter(key => state.candidates.includes(key.split('|')[0]) || key.split('|')[0] === state.selected);
   state.queued = new Set(state.queue);
@@ -509,8 +551,8 @@ function analyse(id, p, ctx) {
     tags: [],
     verdict: 'leeg',
   };
-  const h = state.history[histKey(id)];
-  if (h && h.points && h.points.length >= 6) row.hist = historyMetrics(h.points, row, ctx.discount);
+  const points = prePoints(id) || state.history[histKey(id)]?.points;
+  if (points && points.length >= 6) row.hist = historyMetrics(points, row, ctx.discount);
   judge(row, ctx);
   return row;
 }
@@ -599,12 +641,16 @@ function render() {
 
 function renderStatus() {
   const age = state.bazaarTime ? Math.max(0, Math.round((Date.now() - state.bazaarTime) / 1000)) : null;
-  const done = state.candidates.filter(id => state.history[histKey(id)]).length;
+  const done = state.candidates.filter(id => fresh(id) || state.history[histKey(id)]).length;
   const parts = [];
   parts.push(state.error
     ? `<span class="pill bad"><i></i>${esc(state.error)}</span>`
     : `<span class="pill ${age == null ? '' : 'ok'}"><i></i>${age == null ? 'Bazaar laden…' : `Live · ${age}s geleden`}</span>`);
-  parts.push(`<span class="pill">${done < state.candidates.length ? `Scannen <b>${done}/${state.candidates.length}</b>…` : `<b>${done}</b> items gescand`}</span>`);
+  if (state.pre.longLoading) parts.push('<span class="pill">Lange historie laden…</span>');
+  else if (done < state.candidates.length) parts.push(`<span class="pill">Scannen <b>${done}/${state.candidates.length}</b>…</span>`);
+  else if (state.pre.short) parts.push(`<span class="pill">Historie van <b>${new Date(state.pre.generated).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })}</b> · ${Object.keys(state.pre.short).length} items</span>`);
+  else if (state.pre.failed) parts.push(`<span class="pill"><b>${done}</b> items gescand</span>`);
+  else parts.push('<span class="pill">Historie laden…</span>');
   const ctx = context();
   if (ctx.mayor) parts.push(`<span class="pill gold">Mayor <b>${esc(ctx.mayor.name)}</b></span>`);
   $('#status').innerHTML = parts.join('');
@@ -637,7 +683,7 @@ function renderKansen() {
   }
   const total = rows.length;
   rows = rows.slice(0, MAX_ROWS);
-  const scanning = state.candidates.some(id => !state.history[histKey(id)]);
+  const scanning = state.pre.longLoading || (!state.pre.short && !state.pre.failed) || state.candidates.some(id => !fresh(id) && !state.history[histKey(id)]);
   $('#list').innerHTML = rows.length
     ? rows.map(r => `<div class="opp ${state.selected === r.id ? 'sel' : ''}" data-id="${esc(r.id)}">
         <div class="opp-main">
@@ -653,7 +699,7 @@ function renderKansen() {
       </div>`).join('')
     : `<div class="empty">${!state.products ? 'Bazaar wordt geladen…' : scanning ? 'Even geduld: de prijshistorie wordt opgehaald…' : 'Niks gevonden met deze filters. Kijk bij "Alles" of zet de korting lager.'}</div>`;
   $('#foot').textContent = state.products
-    ? `${total} items${total > MAX_ROWS ? ` (eerste ${MAX_ROWS} getoond)` : ''}. Normaal = de gemiddelde prijs van de laatste ${PERIODS[s.period]}. "Per stuk" = winst na ${TAX * 100}% tax als de prijs terug naar normaal gaat. Zoeken werkt op alle ${state.rows.length} bazaar-items.`
+    ? `${total} items${total > MAX_ROWS ? ` (eerste ${MAX_ROWS} getoond)` : ''}. Normaal = de gemiddelde prijs van de laatste ${PERIODS[s.period]}. "Per stuk" = winst na ${TAX * 100}% tax als de prijs terug naar normaal gaat. De historie wordt elk uur bijgewerkt; de prijs van nu elke minuut. Zoeken werkt op alle ${state.rows.length} bazaar-items.`
     : '';
 }
 
@@ -992,12 +1038,10 @@ function bindControls() {
   $('#discount').value = String(s.discount);
   $('#minPrice').value = coins(s.minPrice);
   $('#minVolume').value = coins(s.minVolume);
-  $('#scanItems').value = String(s.scanItems);
   $('#search').value = s.search;
 
   $('#period').addEventListener('change', e => setPeriod(e.target.value));
   $('#discount').addEventListener('change', e => { s.discount = Number(e.target.value); saveSettings(); recompute(); });
-  $('#scanItems').addEventListener('change', e => { s.scanItems = Number(e.target.value); saveSettings(); scheduleHistory(); render(); });
   const onCoins = (el, key) => el.addEventListener('change', () => {
     const v = parseCoins(el.value);
     if (v != null) s[key] = v;
@@ -1105,12 +1149,13 @@ function bindControls() {
 async function init() {
   bindControls();
   render();
-  await Promise.all([loadItems(), loadElection()]);
+  await Promise.all([loadItems(), loadElection(), loadPre('short')]);
   await loadBazaar();
   loadNews();
   setInterval(loadBazaar, 60 * 1000);
   setInterval(loadElection, 10 * 60 * 1000);
   setInterval(loadNews, 30 * 60 * 1000);
+  setInterval(() => { loadPre('short').then(recompute); state.pre.long = null; }, 60 * 60 * 1000);
   setInterval(renderStatus, 5000);
 }
 

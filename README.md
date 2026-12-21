@@ -7,9 +7,9 @@ Er hoeft niks geïnstalleerd te worden: alles draait in de browser.
 ## Openen
 
 - **Online**: https://yennistekuh-coder.github.io/skyblock-bazaar-scanner/
-- **Lokaal**: download de bestanden en open `index.html` in Chrome, Edge of Firefox.
+- **Lokaal**: download de bestanden en open `index.html` in Chrome, Edge of Firefox. Zonder de map `data` haalt hij de historie dan zelf op, en dat duurt een paar minuten.
 
-De eerste keer duurt het een paar minuten voordat alle prijshistorie binnen is (de Coflnet API staat ongeveer 1 verzoek per seconde toe). Je ziet de items binnenkomen. Daarna blijft de historie 30 minuten in de cache van je browser.
+De site laadt meteen: de prijshistorie van alle items vanaf 10k (tot 500 items) wordt elk uur door GitHub Actions opgehaald en klaargezet. De prijs van nu komt elke minuut live van Hypixel.
 
 ## Wat zit erin?
 
@@ -53,8 +53,14 @@ Voor geen van deze bronnen is een API key nodig.
 - De scanner weet niet **waarom** iets goedkoop is. Kijk daarom ook naar *Pas op*, de patch notes en de mayor, en doe bij twijfel zelf research.
 - Flip alles met de hand: macro's of automatisch flippen is tegen de regels van Hypixel.
 
+## Hoe de data wordt bijgewerkt
+
+`.github/workflows/pages.yml` draait elk uur (en bij elke push). Het start `scripts/update-data.mjs`, dat de bazaar ophaalt, alle items vanaf 10k met minstens 5M handel per week kiest, van elk item de historie van een week en een jaar bij Coflnet ophaalt en die als `data/short.json` en `data/long.json` op GitHub Pages zet. Je kunt het ook met de hand starten via *Actions → Data bijwerken en publiceren → Run workflow*.
+
 ## Bestanden
 
 - `index.html`: de pagina
 - `style.css`: de opmaak
 - `app.js`: API's ophalen, analyse, advies, meldingen en de weergave
+- `scripts/update-data.mjs`: haalt elk uur de prijshistorie op
+- `.github/workflows/pages.yml`: draait dat script en publiceert de site
