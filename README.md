@@ -15,9 +15,9 @@ De site laadt meteen: de prijshistorie van alle items vanaf 10k (tot 500 items) 
 
 | Tab | Wat het doet |
 | --- | --- |
-| Koopkansen | Elk item vergeleken met de normale prijs van de gekozen periode (1 week tot 1 jaar, standaard 60 dagen), met een advies: *Koop nu*, *Bijna goedkoop*, *Goedkoop, maar pas op*, *Normaal* of *Duur nu*. Klik op een item voor de grafiek en een stappenplan. |
+| Koopkansen | Elk item vergeleken met de normale prijs van de gekozen periode (1 week tot 1 jaar, standaard 2 maanden), met een advies: *Koop nu*, *Bijna goedkoop*, *Goedkoop, maar pas op*, *Normaal* of *Duur nu*. Klik op een item voor de grafiek en een stappenplan. |
 | Mijn flips | Wat je gekocht hebt, met de winst van nu en een melding (met geluid) zodra de doelprijs gehaald is. |
-| Margeflips | Klassiek flippen: buy order op de ene prijs, sell offer op de andere, gesorteerd op winst per uur. |
+| Margeflips | Klassiek flippen: buy order op de ene prijs, sell offer op de andere, gesorteerd op winst per uur. Items waar de buy order meer dan 20% onder direct kopen zit vallen weg, want die buy orders worden bijna nooit gevuld. |
 | Nieuws & mayor | Patch notes van de laatste 45 dagen met de bazaar-items die erin genoemd worden, plus de mayor, minister en de stand van de verkiezing. |
 
 ## Hoe werkt het advies?
@@ -28,7 +28,8 @@ De site laadt meteen: de prijshistorie van alle items vanaf 10k (tot 500 items) 
 - **Goedkoop, maar pas op**: goedkoop, maar de prijs zakt hard (meer dan 25% per maand), of hij zakt en er wordt ook veel minder gehandeld (dan is het misschien niet meer meta), of er wordt bijna niks gehandeld.
 - **Duur nu**: minstens 15% boven normaal.
 - *Kwam X× eerder zo laag*: hoe vaak de prijs in de periode al eens zo diep onder normaal zakte en daarna weer terugkwam.
-- *Per stuk*: winst na 1,25% bazaar tax als de prijs terug naar normaal gaat.
+- *Per stuk*: winst na 1,25% bazaar tax als de prijs terug naar normaal gaat, gerekend met direct kopen.
+- **Groot verschil tussen direct kopen en de hoogste buy order** (meer dan 10%): dan krijg je een waarschuwing, want een buy order wordt daar bijna nooit gevuld en direct verkopen levert veel minder op. Boven 20% wordt het *Goedkoop, maar pas op*.
 
 Labels: **In patch notes** (genoemd in een patch note van de laatste 45 dagen) en **Mayor / Minister / Straks** (het item hoort bij het gebied van de huidige mayor, de minister of de mayor die nu de verkiezing wint).
 

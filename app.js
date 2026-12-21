@@ -16,7 +16,7 @@ const COFL_DELAY = 700;
 const NEWS_DAYS = 45;
 const MAX_ROWS = 250;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const PERIODS = { '7': '1 week', '30': '1 maand', '60': '60 dagen', '180': '6 maanden', '365': '1 jaar' };
+const PERIODS = { '7': '1 week', '30': '1 maand', '60': '2 maanden', '180': '6 maanden', '365': '1 jaar' };
 const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, search: '', chip: 'kansen' };
 
 const GROUPS = {
@@ -99,10 +99,10 @@ function esc(value) {
 function coins(n) {
   if (n == null || !isFinite(n)) return '–';
   const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-  if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2) + 'M';
-  if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'k';
-  return n.toFixed(a >= 100 ? 0 : 1);
+  if (a >= 999.5e6) return (n / 1e9).toFixed(2) + 'B';
+  if (a >= 999.5e3) return (n / 1e6).toFixed(a >= 99.95e6 ? 0 : a >= 9.995e6 ? 1 : 2) + 'M';
+  if (a >= 999.5) return (n / 1e3).toFixed(a >= 99.95e3 ? 0 : 1) + 'k';
+  return n.toFixed(a >= 99.95 ? 0 : 1);
 }
 
 const plus = n => (n > 0 ? '+' : '') + coins(n);
@@ -538,6 +538,7 @@ function analyse(id, p, ctx) {
     instasell,
     margin,
     marginPct: margin != null ? margin / instasell : null,
+    spread: instabuy && instasell ? 1 - instasell / instabuy : null,
     profitHour: margin > 0 ? (margin * weeklyUnits) / 168 : 0,
     weeklyUnits,
     weeklyCoins: weeklyUnits * (instabuy || instasell || 0),
@@ -567,6 +568,10 @@ function judge(r, ctx) {
     if (r.weeklyCoins < 5e6) {
       h.warnings.push('Er wordt weinig gehandeld: je raakt hem misschien niet snel kwijt.');
       h.risky = true;
+    }
+    if (r.spread != null && r.spread > 0.1) {
+      h.warnings.push(`Groot verschil tussen direct kopen (${coins(r.instabuy)}) en de hoogste buy order (${coins(r.instasell)}): ${percent(r.spread)}. Een buy order wordt hier bijna nooit gevuld, en direct verkopen levert maar ${coins(r.instasell)} op.`);
+      if (r.spread > 0.2) h.risky = true;
     }
     if (h.diff == null) r.verdict = 'normaal';
     else if (h.diff <= -d) r.verdict = h.risky ? 'risico' : 'koop';
@@ -785,7 +790,9 @@ function renderDrawer() {
     html += `<div class="legend"><span><i style="background:#f4c152"></i>Kopen (insta-buy)</span><span><i style="background:#33c9c3"></i>Direct verkopen (insta-sell)</span><span><i style="background:#b796ff"></i>Normaal</span>${h.dips.events.length ? '<span><i style="background:#3ad08f"></i>Eerdere dips</span>' : ''}<span><i class="ring"></i>Nu</span></div>`;
     if (h.warnings.length) html += `<div class="warn"><b>Pas op</b><ul>${h.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
     html += `<h3>Zo flip je hem</h3><ol class="steps">
-      <li><b>Kopen:</b> direct voor <b>${coins(r.instabuy)}</b>, of goedkoper met een buy order rond <b>${coins(r.instasell)}</b> (dan moet je even wachten).</li>
+      <li><b>Kopen:</b> direct voor <b>${coins(r.instabuy)}</b>${r.spread != null && r.spread > 0.1
+        ? `. Een buy order heeft hier weinig zin: de hoogste staat op <b>${coins(r.instasell)}</b> (${percent(r.spread)} lager) en wordt bijna nooit gevuld.`
+        : `, of goedkoper met een buy order rond <b>${coins(r.instasell)}</b> (dan moet je even wachten).`}</li>
       <li><b>Wachten</b> tot hij weer rond de normale prijs van <b>${coins(h.normal)}</b> staat. Zet hem bij <i>Mijn flips</i>, dan krijg je een melding.</li>
       <li><b>Verkopen:</b> zet een sell offer rond <b>${coins(Math.max(h.normal, r.instabuy || 0))}</b>.</li>
     </ol>`;
@@ -879,7 +886,7 @@ function renderMarge() {
   const s = state.settings;
   const q = s.search.trim().toLowerCase();
   const rows = state.rows
-    .filter(r => r.instabuy && r.instasell && r.margin > 0 && r.marginPct < 0.5 && r.weeklyCoins >= s.minVolume && r.instabuy >= s.minPrice && (!q || r.name.toLowerCase().includes(q)))
+    .filter(r => r.instabuy && r.instasell && r.margin > 0 && r.spread <= 0.2 && r.weeklyCoins >= s.minVolume && r.instabuy >= s.minPrice && (!q || r.name.toLowerCase().includes(q)))
     .sort((a, b) => b.profitHour - a.profitHour)
     .slice(0, 150);
   $('#marge tbody').innerHTML = rows.length
