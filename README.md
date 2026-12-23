@@ -31,7 +31,9 @@ De site laadt meteen: de prijshistorie van alle items vanaf 10k (tot 500 items) 
 - *Per stuk*: winst na 1,25% bazaar tax als de prijs terug naar normaal gaat, gerekend met direct kopen.
 - **Groot verschil tussen direct kopen en de hoogste buy order** (meer dan 10%): dan krijg je een waarschuwing, want een buy order wordt daar bijna nooit gevuld en direct verkopen levert veel minder op. Boven 20% wordt het *Goedkoop, maar pas op*.
 
-Sorteren kan op beste advies, meeste of minste winst per stuk, meeste % goedkoper en meest gehandeld.
+Sorteren kan op beste advies, meeste of minste winst per stuk, meeste % goedkoper en meest gehandeld. Met *Min. winst per stuk* en *Max. prijs* filter je op wat een item minimaal moet opleveren en wat je maximaal wilt betalen.
+
+In de grafiek van een item zie je met je muis (of door te tikken) per punt de datum en de prijs van kopen en direct verkopen. Beide lijnen kun je los aan en uit zetten.
 
 Labels: **In patch notes** (genoemd in een patch note van de laatste 45 dagen; is de prijs sinds die patch meer dan 15% gestegen of gezakt, dan staat dat erbij, en in het item zie je wat er in de patch notes over staat) en **Mayor / Minister / Straks** (het item hoort bij het gebied van de huidige mayor, de minister of de mayor die nu de verkiezing wint).
 

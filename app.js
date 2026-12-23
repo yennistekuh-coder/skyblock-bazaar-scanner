@@ -17,7 +17,7 @@ const NEWS_DAYS = 45;
 const MAX_ROWS = 250;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const PERIODS = { '7': '1 week', '30': '1 maand', '60': '2 maanden', '180': '6 maanden', '365': '1 jaar' };
-const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, search: '', chip: 'kansen', sort: 'advies' };
+const DEFAULTS = { period: 60, discount: 30, minPrice: 10000, minVolume: 10e6, minProfit: 0, maxPrice: 0, search: '', chip: 'kansen', sort: 'advies', lines: { buy: true, sell: true } };
 
 const GROUPS = {
   mining: /MITHRIL|TITANIUM|GEMSTONE|_GEM$|GLACITE|UMBER|TUNGSTEN|COAL|IRON|GOLD|DIAMOND|LAPIS|REDSTONE|EMERALD|QUARTZ|OBSIDIAN|COBBLESTONE|HARD_STONE|SLUDGE|TREASURITE|STARFALL|SORROW|PLASMA|VOLTA|REFINED_|DRILL|COPPER|MINERAL|BIOFUEL|GOBLIN_EGG/,
@@ -732,7 +732,9 @@ function visibleRows() {
       .filter(r => r.instabuy && (r.name.toLowerCase().includes(q) || r.id.toLowerCase().includes(q)))
       .sort((a, b) => (b.hist ? 1 : 0) - (a.hist ? 1 : 0) || b.weeklyCoins - a.weeklyCoins);
   }
-  return state.rows.filter(r => r.hist && r.instabuy >= s.minPrice && r.weeklyCoins >= s.minVolume);
+  return state.rows.filter(r => r.hist && r.instabuy >= s.minPrice && r.weeklyCoins >= s.minVolume
+    && (!s.maxPrice || r.instabuy <= s.maxPrice)
+    && (!s.minProfit || (r.hist.profit ?? 0) >= s.minProfit));
 }
 
 function renderKansen() {
@@ -778,10 +780,11 @@ function chart(points, opts = {}) {
   const W = 660;
   const H = 240;
   const P = { l: 58, r: 14, t: 16, b: 26 };
-  const vals = points.flatMap(p => [p[1], p[2]]);
+  const show = state.settings.lines;
+  const vals = points.flatMap(p => [show.buy ? p[1] : null, show.sell ? p[2] : null]).filter(v => v != null);
   for (const line of opts.lines || []) vals.push(line.y);
-  for (const e of opts.events || []) vals.push(e.value);
-  if (opts.now) vals.push(opts.now);
+  if (show.buy) for (const e of opts.events || []) vals.push(e.value);
+  if (opts.now && show.buy) vals.push(opts.now);
   let min = Math.min(...vals);
   let max = Math.max(...vals);
   const pad = (max - min) * 0.1 || max * 0.05;
@@ -806,21 +809,53 @@ function chart(points, opts = {}) {
       : d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', ...(days > 200 ? { year: '2-digit' } : {}) });
     svg += `<text x="${x(t)}" y="${H - 8}" text-anchor="${k === 0 ? 'start' : k === 4 ? 'end' : 'middle'}">${label}</text>`;
   }
-  const area = `${path(1)}L${x(t1).toFixed(1)},${H - P.b}L${x(t0).toFixed(1)},${H - P.b}Z`;
-  svg += `<path d="${area}" fill="rgba(244,193,82,.07)"/>`;
-  svg += `<path d="${path(2)}" fill="none" stroke="#33c9c3" stroke-width="1.6" opacity=".8"/>`;
-  svg += `<path d="${path(1)}" fill="none" stroke="#f4c152" stroke-width="2.2"/>`;
+  if (show.buy) svg += `<path d="${path(1)}L${x(t1).toFixed(1)},${H - P.b}L${x(t0).toFixed(1)},${H - P.b}Z" fill="rgba(244,193,82,.07)"/>`;
+  if (show.sell) svg += `<path d="${path(2)}" fill="none" stroke="#33c9c3" stroke-width="1.6" opacity=".85"/>`;
+  if (show.buy) svg += `<path d="${path(1)}" fill="none" stroke="#f4c152" stroke-width="2.2"/>`;
   for (const line of opts.lines || []) {
     svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(line.y)}" y2="${y(line.y)}" stroke="${line.color}" stroke-dasharray="5 4" stroke-width="1.3"/>`;
     svg += `<text x="${W - P.r - 4}" y="${y(line.y) - 5}" text-anchor="end" style="fill:${line.color}">${esc(line.label)} ${coins(line.y)}</text>`;
   }
-  for (const e of opts.events || []) {
-    svg += `<circle cx="${x(e.t)}" cy="${y(e.value)}" r="4.5" fill="${e.color}" stroke="#0f1219" stroke-width="1.5"/>`;
+  if (show.buy) {
+    for (const e of opts.events || []) {
+      svg += `<circle cx="${x(e.t)}" cy="${y(e.value)}" r="4.5" fill="${e.color}" stroke="#0f1219" stroke-width="1.5"/>`;
+    }
+    if (opts.now) svg += `<circle cx="${x(t1)}" cy="${y(opts.now)}" r="6" fill="none" stroke="#fff" stroke-width="2"/>`;
   }
-  if (opts.now) {
-    svg += `<circle cx="${x(t1)}" cy="${y(opts.now)}" r="6" fill="none" stroke="#fff" stroke-width="2"/>`;
-  }
+  state.chartMeta = { points, W, H, P, t0, t1, x, y, show, days };
+  svg += `<rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}" fill="transparent"/><g class="hover"></g>`;
   return svg + '</svg>';
+}
+
+function chartHover(svg, clientX) {
+  const m = state.chartMeta;
+  if (!m) return;
+  const rect = svg.getBoundingClientRect();
+  const vx = ((clientX - rect.left) / rect.width) * m.W;
+  const t = m.t0 + ((vx - m.P.l) / (m.W - m.P.l - m.P.r)) * (m.t1 - m.t0);
+  let best = 0;
+  for (let i = 1; i < m.points.length; i++) if (Math.abs(m.points[i][0] - t) < Math.abs(m.points[best][0] - t)) best = i;
+  const p = m.points[best];
+  const x = m.x(p[0]);
+  const rows = [];
+  if (m.show.buy) rows.push(['Kopen', p[1], '#f4c152']);
+  if (m.show.sell) rows.push(['Direct verkopen', p[2], '#33c9c3']);
+  const d = new Date(p[0]);
+  const date = m.days <= 8
+    ? d.toLocaleString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  const bw = 200;
+  const bh = 26 + rows.length * 18;
+  const bx = x + 14 + bw > m.W - m.P.r ? x - 14 - bw : x + 14;
+  const by = m.P.t + 4;
+  let g = `<line x1="${x}" x2="${x}" y1="${m.P.t}" y2="${m.H - m.P.b}" stroke="#8a92a6" stroke-dasharray="3 3"/>`;
+  for (const [, v, c] of rows) g += `<circle cx="${x}" cy="${m.y(v)}" r="5" fill="${c}" stroke="#0f1219" stroke-width="1.5"/>`;
+  g += `<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="8" fill="#0f1219" stroke="#2f3647"/>`;
+  g += `<text x="${bx + 10}" y="${by + 17}" class="tt-date">${esc(date)}</text>`;
+  rows.forEach(([label, v, c], k) => {
+    g += `<text x="${bx + 10}" y="${by + 36 + k * 18}" class="tt" style="fill:${c}">${label}: ${coins(v)}</text>`;
+  });
+  svg.querySelector('.hover').innerHTML = g;
 }
 
 function periodButtons() {
@@ -855,7 +890,9 @@ function renderDrawer() {
       lines: [{ y: h.normal, label: 'normaal', color: '#b796ff' }],
       events: h.dips.events.map(e => ({ t: e.t, value: Math.max(e.value, 0), color: '#3ad08f' })),
     });
-    html += `<div class="legend"><span><i style="background:#f4c152"></i>Kopen (insta-buy)</span><span><i style="background:#33c9c3"></i>Direct verkopen (insta-sell)</span><span><i style="background:#b796ff"></i>Normaal</span>${h.dips.events.length ? '<span><i style="background:#3ad08f"></i>Eerdere dips</span>' : ''}<span><i class="ring"></i>Nu</span></div>`;
+    const show = state.settings.lines;
+    html += `<div class="legend"><button class="lg ${show.buy ? '' : 'off'}" data-line="buy"><i style="background:#f4c152"></i>Kopen (insta-buy)</button><button class="lg ${show.sell ? '' : 'off'}" data-line="sell"><i style="background:#33c9c3"></i>Direct verkopen (insta-sell)</button><span><i style="background:#b796ff"></i>Normaal</span>${h.dips.events.length && show.buy ? '<span><i style="background:#3ad08f"></i>Eerdere dips</span>' : ''}${show.buy ? '<span><i class="ring"></i>Nu</span>' : ''}</div>
+    <p class="hint">Ga met je muis over de grafiek (of tik erop) voor de datum en prijs. Klik op een lijn hierboven om hem aan of uit te zetten.</p>`;
     if (h.warnings.length) html += `<div class="warn"><b>Pas op</b><ul>${h.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
     html += `<h3>Zo flip je hem</h3><ol class="steps">
       <li><b>Kopen:</b> direct voor <b>${coins(r.instabuy)}</b>${r.spread != null && r.spread > 0.1
@@ -1132,6 +1169,18 @@ function bindControls() {
   });
   onCoins($('#minPrice'), 'minPrice');
   onCoins($('#minVolume'), 'minVolume');
+  const onOptional = (el, key) => {
+    el.value = s[key] ? coins(s[key]) : '';
+    el.addEventListener('change', () => {
+      const v = el.value.trim() ? parseCoins(el.value) : 0;
+      if (v != null) s[key] = v;
+      el.value = s[key] ? coins(s[key]) : '';
+      saveSettings();
+      render();
+    });
+  };
+  onOptional($('#minProfit'), 'minProfit');
+  onOptional($('#maxPrice'), 'maxPrice');
   $('#search').addEventListener('input', e => { s.search = e.target.value; saveSettings(); render(); });
   $('#chips').addEventListener('click', e => {
     const b = e.target.closest('[data-chip]');
@@ -1155,8 +1204,27 @@ function bindControls() {
   const close = () => { state.selected = null; render(); };
   $('#scrim').addEventListener('click', close);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  $('#drawer').addEventListener('pointermove', e => {
+    const svg = e.target.closest('svg.chart');
+    if (svg) chartHover(svg, e.clientX);
+    else document.querySelectorAll('.chart .hover').forEach(g => { g.innerHTML = ''; });
+  });
+  $('#drawer').addEventListener('pointerdown', e => {
+    const svg = e.target.closest('svg.chart');
+    if (svg) chartHover(svg, e.clientX);
+  });
   $('#drawer').addEventListener('click', e => {
     if (e.target.closest('[data-close]')) close();
+    const line = e.target.closest('[data-line]');
+    if (line) {
+      const key = line.dataset.line;
+      const other = key === 'buy' ? 'sell' : 'buy';
+      if (!(s.lines[key] && !s.lines[other])) {
+        s.lines = { ...s.lines, [key]: !s.lines[key] };
+        saveSettings();
+        render();
+      }
+    }
     const period = e.target.closest('[data-period]');
     if (period) setPeriod(period.dataset.period);
     if (e.target.closest('[data-buy]')) { state.buyForm = true; render(); }
